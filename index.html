@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1f3a5f">
+<title>Daily Yes/No</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; padding: 24px; background: #f4f6f8; color: #1a1a1a; text-align: center; }
+  h1 { font-size: 1.1rem; font-weight: 600; color: #555; margin: 0 0 8px; }
+  #date { font-size: 1.6rem; font-weight: 700; margin-bottom: 24px; }
+  .btns { display: flex; gap: 16px; justify-content: center; margin-bottom: 12px; }
+  button.ans { flex: 1; max-width: 160px; font-size: 1.5rem; padding: 24px 0; border: none; border-radius: 14px; color: #fff; }
+  #yes { background: #2e7d32; } #no { background: #c62828; }
+  button.ans.sel { outline: 4px solid #1f3a5f; }
+  #status { min-height: 1.4em; color: #444; margin-bottom: 24px; }
+  .card { background: #fff; border-radius: 14px; padding: 16px; margin: 0 auto 16px; max-width: 360px; box-shadow: 0 1px 3px rgba(0,0,0,.1); }
+  .big { font-size: 2.4rem; font-weight: 700; }
+  .small { font-size: .85rem; color: #666; }
+  .tools button { font-size: .9rem; padding: 8px 14px; margin: 4px; border-radius: 8px; border: 1px solid #999; background: #fff; }
+  table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+  td { padding: 4px; border-bottom: 1px solid #eee; }
+</style>
+</head>
+<body>
+  <h1>Today is</h1>
+  <div id="date"></div>
+  <div class="btns">
+    <button class="ans" id="yes">Yes</button>
+    <button class="ans" id="no">No</button>
+  </div>
+  <div id="status"></div>
+
+  <div class="card">
+    <div class="small">Yes-days per week, last 4 weeks</div>
+    <div class="big" id="roll">–</div>
+    <div class="small" id="rollDetail"></div>
+  </div>
+  <div class="card">
+    <div class="small">Yes-days per week, all time</div>
+    <div class="big" id="all">–</div>
+    <div class="small" id="allDetail"></div>
+  </div>
+  <div class="card">
+    <div class="small">Last 14 days</div>
+    <table id="recent"></table>
+  </div>
+  <div class="tools">
+    <button id="export">Export CSV</button>
+    <button id="import">Import CSV</button>
+    <input type="file" id="file" accept=".csv,text/csv" hidden>
+  </div>
+
+<script>
+const KEY = "yesno-log-v1";
+const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } };
+const save = d => localStorage.setItem(KEY, JSON.stringify(d));
+
+// Local calendar date as YYYY-MM-DD (not UTC, so it rolls over at your midnight)
+const iso = dt => `${dt.getFullYear()}-${String(dt.getMonth()+1).padStart(2,"0")}-${String(dt.getDate()).padStart(2,"0")}`;
+const daysAgo = n => { const d = new Date(); d.setHours(12,0,0,0); d.setDate(d.getDate()-n); return d; };
+
+function render() {
+  const data = load(), today = iso(new Date());
+  document.getElementById("date").textContent =
+    new Date().toLocaleDateString(undefined, { weekday:"long", year:"numeric", month:"long", day:"numeric" });
+
+  const ans = data[today];
+  document.getElementById("yes").classList.toggle("sel", ans === "Y");
+  document.getElementById("no").classList.toggle("sel", ans === "N");
+  document.getElementById("status").textContent =
+    ans ? `Recorded: ${ans === "Y" ? "Yes" : "No"} (tap the other button to change)` : "Not answered yet today";
+
+  // Rolling 28 days (today + previous 27). Unanswered days count as "No".
+  let yes28 = 0, answered28 = 0;
+  for (let i = 0; i < 28; i++) {
+    const v = data[iso(daysAgo(i))];
+    if (v) answered28++;
+    if (v === "Y") yes28++;
+  }
+  document.getElementById("roll").textContent = (yes28 / 4).toFixed(1);
+  document.getElementById("rollDetail").textContent =
+    `${yes28} yes out of 28 days (${answered28} answered; blanks count as No)`;
+
+  // All time: yes share of answered days x 7
+  const vals = Object.values(data), yesAll = vals.filter(v => v === "Y").length;
+  document.getElementById("all").textContent = vals.length ? (7 * yesAll / vals.length).toFixed(1) : "–";
+  document.getElementById("allDetail").textContent = `${yesAll} yes out of ${vals.length} answered days`;
+
+  const rows = [];
+  for (let i = 0; i < 14; i++) {
+    const d = daysAgo(i), v = data[iso(d)];
+    rows.push(`<tr><td>${d.toLocaleDateString(undefined,{weekday:"short",month:"short",day:"numeric"})}</td><td>${v === "Y" ? "Yes" : v === "N" ? "No" : "—"}</td></tr>`);
+  }
+  document.getElementById("recent").innerHTML = rows.join("");
+}
+
+function record(v) { const d = load(); d[iso(new Date())] = v; save(d); render(); }
+document.getElementById("yes").onclick = () => record("Y");
+document.getElementById("no").onclick = () => record("N");
+
+document.getElementById("export").onclick = () => {
+  const d = load();
+  const csv = "date,answer\n" + Object.keys(d).sort().map(k => `${k},${d[k]}`).join("\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+  a.download = `yesno-${iso(new Date())}.csv`;
+  a.click();
+};
+document.getElementById("import").onclick = () => document.getElementById("file").click();
+document.getElementById("file").onchange = e => {
+  const f = e.target.files[0]; if (!f) return;
+  f.text().then(t => {
+    const d = load();
+    t.split(/\r?\n/).slice(1).forEach(line => {
+      const [k, v] = line.split(",");
+      if (/^\d{4}-\d{2}-\d{2}$/.test(k) && (v === "Y" || v === "N")) d[k] = v;
+    });
+    save(d); render();
+  });
+};
+
+render();
+// Refresh the date if the app is left open past midnight
+document.addEventListener("visibilitychange", () => { if (!document.hidden) render(); });
+</script>
+</body>
+</html>
