@@ -82,10 +82,17 @@ function render() {
   document.getElementById("rollDetail").textContent =
     `${yes28} yes out of 28 days (${answered28} answered; blanks count as No)`;
 
-  // All time: yes share of answered days x 7
-  const vals = Object.values(data), yesAll = vals.filter(v => v === "Y").length;
-  document.getElementById("all").textContent = vals.length ? (7 * yesAll / vals.length).toFixed(1) : "–";
-  document.getElementById("allDetail").textContent = `${yesAll} yes out of ${vals.length} answered days`;
+  // All time: every calendar day from the first recorded day through today; blanks count as No
+  const keys = Object.keys(data).sort(), yesAll = keys.filter(k => data[k] === "Y").length;
+  let span = 0;
+  if (keys.length) {
+    const [y, m, d] = keys[0].split("-").map(Number);
+    const first = new Date(y, m - 1, d, 12), now = new Date(); now.setHours(12, 0, 0, 0);
+    span = Math.round((now - first) / 86400000) + 1;
+  }
+  document.getElementById("all").textContent = span ? (7 * yesAll / span).toFixed(1) : "–";
+  document.getElementById("allDetail").textContent =
+    `${yesAll} yes out of ${span} days since you started (${keys.length} answered; blanks count as No)`;
 
   const rows = [];
   for (let i = 0; i < 14; i++) {
